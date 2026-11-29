@@ -22,6 +22,9 @@ test('CRC32 standard vector, incremental chunks and empty file',()=>{
   assert.equal((updateCrc32(0xffffffff,new Uint8Array())^0xffffffff)>>>0,0);
 });
 test('ZIP64 sizes, offsets and counts preserve values across 4 GiB and 2^53',()=>{
+  const small=view(endRecords(3n,300n,1000n));
+  assert.equal(small.getUint16(84,true),3);assert.equal(small.getUint16(86,true),3);
+  assert.equal(small.getUint32(88,true),300);assert.equal(small.getUint32(92,true),1000);
   for(const n of [0xfffffffen,0xffffffffn,0x100000000n,0x100000001n,2n**53n+123n]) {
     const c=centralHeader('x',123,n,n+1n),v=view(c);
     assert.equal(v.getUint32(20,true),0xffffffff);
@@ -32,6 +35,7 @@ test('ZIP64 sizes, offsets and counts preserve values across 4 GiB and 2^53',()=
     const e=view(endRecords(70000n,n,n+1n));
     assert.equal(e.getBigUint64(24,true),70000n);assert.equal(e.getBigUint64(40,true),n);
     assert.equal(e.getBigUint64(64,true),n*2n+1n);
+    assert.equal(e.getUint16(84,true),0xffff);
   }
   assert.throws(()=>dataDescriptor(0,2n**64n),/overflow/);
   assert.throws(()=>endRecords(-1n,0n,0n),/overflow/);

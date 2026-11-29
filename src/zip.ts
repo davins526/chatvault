@@ -65,8 +65,12 @@ export function endRecords(count: bigint, size: bigint, start: bigint): Uint8Arr
   u64(v,24,count); u64(v,32,count); u64(v,40,size); u64(v,48,start);
   v.setUint32(56,0x07064b50,true); u64(v,64,start+size); v.setUint32(72,1,true);
   v.setUint32(76,0x06054b50,true);
-  v.setUint16(84,0xffff,true); v.setUint16(86,0xffff,true);
-  v.setUint32(88,0xffffffff,true); v.setUint32(92,0xffffffff,true);
+  // Keep representable classic fields accurate as well. Older p7zip rejects
+  // a small archive whose classic entry count is unconditionally saturated.
+  const count16=count<0xffffn?Number(count):0xffff;
+  v.setUint16(84,count16,true); v.setUint16(86,count16,true);
+  v.setUint32(88,size<0xffffffffn?Number(size):0xffffffff,true);
+  v.setUint32(92,start<0xffffffffn?Number(start):0xffffffff,true);
   return out;
 }
 async function* buffered(source: AsyncIterable<Uint8Array>): AsyncGenerator<Uint8Array> {

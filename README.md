@@ -2,7 +2,7 @@
 
 Локальные резервные копии переписок ChatGPT с историей версий для Chrome / Brave.
 
-**v0.2.1 — experimental prerelease.** [Релиз и установщик](https://github.com/davins526/chatvault/releases/tag/v0.2.1) · [Проверки CI](https://github.com/davins526/chatvault/actions) · [MIT](LICENSE) · [Конфиденциальность](PRIVACY.md)
+**v0.2.2 — experimental prerelease.** [Релиз и установщик](https://github.com/davins526/chatvault/releases/tag/v0.2.2) · [Проверки CI](https://github.com/davins526/chatvault/actions) · [MIT](LICENSE) · [Конфиденциальность](PRIVACY.md)
 
 ## ZIP64: один архив без лимита 80 МиБ
 
@@ -67,4 +67,4 @@ MIT · Daniil Goncharov. Проект вдохновлён [ChatGPT Bulk Exporte
 
 ## English
 
-v0.2.1 replaces the in-memory 80 MiB ZIP32 exporter with sequential, backpressured ZIP64 STORE output to a user-selected disk file in a dedicated extension tab. No archive-sized Blob, no ChatGPT requests during export. Directory records and duplicate-name checks use a separate disposable IndexedDB database. Vault schema v1 and existing snapshots are preserved. One revision and the selected snapshot's reference array still need to fit in memory. There is no application-level 100 GB cap, but an actual 100 GB export has not been tested. Disk, filesystem, browser quota/API support and per-record memory remain practical limits. Scheduled snapshots stay local; automatic export only opens a tab and requires a manual save click.
+v0.2.2 replaces the in-memory 80 MiB ZIP32 exporter with sequential, backpressured ZIP64 STORE output to a user-selected disk file in a dedicated extension tab. No archive-sized Blob, no ChatGPT requests during export. Directory records and duplicate-name checks use a separate disposable IndexedDB database. Vault schema v1 and existing snapshots are preserved. One revision and the selected snapshot's reference array still need to fit in memory. There is no application-level 100 GB cap, but an actual 100 GB export has not been tested. Disk, filesystem, browser quota/API support and per-record memory remain practical limits. Scheduled snapshots stay local; automatic export only opens a tab and requires a manual save click.
