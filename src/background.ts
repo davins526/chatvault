@@ -7,7 +7,6 @@ import {latestDownloadableSnapshot} from './backup-ui.js';
 import {verifyLocalSnapshot} from './verify.js';
 const WEEKLY='chatvault-weekly', RETRY='chatvault-catchup';
 let runTabId:number|null=null;
-let creatingOffscreen:Promise<void>|null=null;
 let starting=false;
 
 type State = {nextDueAt:number|null;lastSuccessAt:number|null;lastSnapshotId:string|null;activeRunId:string|null;activeTabId:number|null;pendingManual:boolean;lastAttemptAt:number|null; backoffUntil:number|null; status:string; notice:string; current:number; discovered:number|null};
@@ -134,40 +133,20 @@ async function finish(runId:string,discovered:number|null,errors:string[]):Promi
     await reschedule();await addLog('info',`Снимок ${runId}: ${snapshot.entries.length} чатов, новых ${snapshot.added}, изменено ${snapshot.changed}`);
   }
   if(cfg.autoDownload && snapshot.entries.length>0){
-    try {await downloadSnapshot(runId);}catch(e){await addLog('error',`Автоматическое скачивание ZIP не удалось: ${String(e)}`);}
+    try {await openExport(runId,false);await addLog('info','Снимок сохранён локально. Для записи ZIP нажмите «Выбрать файл» во вкладке экспорта.');}
+    catch(e){await addLog('warning',`Снимок сохранён; откройте экспорт вручную: ${String(e)}`);}
   }
 }
-async function ensureOffscreen():Promise<void>{
-  const url=chrome.runtime.getURL('offscreen.html');
-  const contexts=await chrome.runtime.getContexts({contextTypes:['OFFSCREEN_DOCUMENT'],documentUrls:[url]});
-  if(contexts.length)return;
-  if(!creatingOffscreen){
-    creatingOffscreen=chrome.offscreen.createDocument({url:'offscreen.html',reasons:['BLOBS'],justification:'Создать локальный ZIP и Blob URL для скачивания резервной копии'}).finally(()=>creatingOffscreen=null);
-  }
-  await creatingOffscreen;
+async function openExport(snapshotId?:string,active=true):Promise<void>{
+  const query=snapshotId?'?snapshot='+encodeURIComponent(snapshotId):'';
+  await chrome.tabs.create({url:chrome.runtime.getURL('export.html')+query,active});
 }
-async function downloadSnapshot(snapshotId:string):Promise<void>{
-  await ensureOffscreen();
-  const reply=await chrome.runtime.sendMessage({target:'offscreen',type:'CV_BUILD_ZIP',snapshotId});
-  if(!reply?.ok)throw Error(reply?.error||'Ошибка генерации ZIP');
-  const downloadId=await chrome.downloads.download({url:reply.url,filename:reply.filename,saveAs:false,conflictAction:'uniquify'});
-  await chrome.storage.local.set({[`download_${downloadId}`]:reply.url});
-  await addLog('info',`Скачивание ZIP начато (${snapshotId})`);
-}
-chrome.downloads.onChanged.addListener((d:any)=>{
-  if(!d.state?.current || !['complete','interrupted'].includes(d.state.current))return;
-  void (async()=>{
-    const key=`download_${d.id}`,stored=await chrome.storage.local.get(key);
-    if(stored[key]){await chrome.runtime.sendMessage({target:'offscreen',type:'CV_REVOKE_URL',url:stored[key]});await chrome.storage.local.remove(key);}
-  })();
-});
 chrome.alarms.onAlarm.addListener((a:any)=>{if(a.name===WEEKLY||a.name===RETRY)void checkDue();});
 chrome.runtime.onInstalled.addListener(()=>{void initialize();});
 chrome.runtime.onStartup.addListener(()=>{void initialize();});
 chrome.tabs.onUpdated.addListener((_tabId:number,change:any,tab:any)=>{if(change.status==='complete'&&/^https:\/\/(chatgpt\.com|chat\.openai\.com)\//.test(tab.url||''))void checkDue();});
 chrome.tabs.onRemoved.addListener((id:number)=>{void(async()=>{const s=await getState();if(s.activeRunId&&s.activeTabId===id)await finish(s.activeRunId,s.discovered,['Вкладка ChatGPT закрыта во время экспорта']);})().catch(()=>{});});
 chrome.runtime.onMessage.addListener((m:any,sender:any,send:(response:any)=>void)=>{
-  if(m?.target==='offscreen')return false;
   if(m?.type==='CV_DIAGNOSE'){
     void diagnoseConnection().then(v=>send(v)).catch(e=>send({ok:false,code:'DIAGNOSTIC_ERROR',message:String(e)}));return true;
   }
@@ -242,7 +221,8 @@ chrome.runtime.onMessage.addListener((m:any,sender:any,send:(response:any)=>void
     return true;
   }
   if(m?.type==='CV_EXPORT'){
-    void(async()=>{const all=await readAll<Snapshot>(STORE.snapshots);const id=m.snapshotId||latestDownloadableSnapshot(all)?.id;if(!id)throw Error('Нет сохранённых переписок для ZIP');const chosen=all.find(x=>x.id===id);if(!chosen||!chosen.entries.length||chosen.status==='running')throw Error('Выбранный снимок ещё не готов для скачивания');await downloadSnapshot(id);send({ok:true,snapshotId:id,partial:chosen.status!=='complete',count:chosen.entries.length});})().catch((e)=>send({ok:false,error:String(e)}));return true;
+    void openExport(typeof m.snapshotId==='string'?m.snapshotId:undefined)
+      .then(()=>send({ok:true})).catch(e=>send({ok:false,error:String(e)}));return true;
   }
   const items=new Set(['CV_DISCOVERED','CV_ITEM','CV_DONE','CV_FAILED']);
   if(items.has(m?.type)){

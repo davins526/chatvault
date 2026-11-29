@@ -1,38 +1,120 @@
-name: Release v0.1.10
+name: Verified prerelease
 on:
   push:
-    branches: [main]
+    tags: ['v*']
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 jobs:
-  release:
+  linux:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Install, build and test
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run check && npm run build && npm test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+      - run: npm run test:archives
+      - name: Check version and package verified extension
+        shell: bash
         run: |
-          npm install --no-audit --no-fund
-          npm run build
-          npm test
-      - name: Package extension and sources
+          version=$(node -p 'JSON.parse(require("fs").readFileSync("package.json")).version')
+          test "$(node -p 'JSON.parse(require("fs").readFileSync("dist/manifest.json")).version')" = "$version"
+          test "$GITHUB_REF_NAME" = "v$version"
+          (cd dist && zip -q -r "../ChatVault-v$version-extension.zip" .)
+          unzip -t "ChatVault-v$version-extension.zip"
+          git archive --format=zip --prefix="chatvault-v$version/" --output="ChatVault-v$version-source.zip" HEAD
+          unzip -t "ChatVault-v$version-source.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-zips
+          path: ChatVault-*.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-verification-results
+          path: |
+            test-results/
+            playwright-report/
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run check
+      - run: npm run build
+      - run: npm test
+      - name: Ensure NSIS compiler
+        shell: pwsh
         run: |
-          cd dist
-          zip -q -r ../ChatVault-v0.1.10-extension.zip .
-          cd ..
-          git archive --format=zip --prefix=chatvault-v0.1.10/ --output=ChatVault-v0.1.10-source.zip HEAD
-          sha256sum ChatVault-v0.1.10-extension.zip ChatVault-v0.1.10-source.zip > SHA256SUMS.txt
-      - name: Publish prerelease
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
+            choco install nsis --yes --no-progress --limit-output
+            if ($LASTEXITCODE -ne 0) { throw 'NSIS installation failed' }
+          }
+      - name: Compile and smoke-test Windows installer
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_NAME -ne "v$version") { throw 'Tag and package version differ' }
+          $compiler = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          $setup = Join-Path $env:GITHUB_WORKSPACE "ChatVault-Setup-v$version.exe"
+          & $compiler "/DREPO_ROOT=$env:GITHUB_WORKSPACE" "/DOUTPUT_FILE=$setup" 'installer\ChatVault.nsi'
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $setup)) { throw 'Installer build failed' }
+          if ((Get-Item -LiteralPath $setup).Length -lt 10000) { throw 'Installer suspiciously small' }
+          $process = Start-Process -FilePath $setup -ArgumentList '/S' -Wait -PassThru -WindowStyle Hidden
+          if ($process.ExitCode -ne 0) { throw 'Silent installation failed' }
+          $installed = Join-Path $env:LOCALAPPDATA 'ChatVault\Extension'
+          $manifest = Get-Content (Join-Path $installed 'manifest.json') -Raw | ConvertFrom-Json
+          if ($manifest.version -ne $version) { throw 'Installed manifest version mismatch' }
+          foreach ($source in Get-ChildItem -LiteralPath dist -Recurse -File) {
+            $relative = [IO.Path]::GetRelativePath((Join-Path $env:GITHUB_WORKSPACE 'dist'), $source.FullName)
+            $destination = Join-Path $installed $relative
+            if ((Get-FileHash -LiteralPath $source.FullName).Hash -ne (Get-FileHash -LiteralPath $destination).Hash) {
+              throw "Installed file mismatch: $relative"
+            }
+          }
+          $info = (Get-Item -LiteralPath $setup).VersionInfo
+          if ($info.FileVersion -ne $version) { throw 'EXE version mismatch' }
+          Write-Host 'Silent install, EXE version and all installed extension hashes verified'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-exe
+          path: ChatVault-Setup-*.exe
+          if-no-files-found: error
+  publish:
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-zips
+          path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-exe
+          path: release
+      - name: Publish exactly the verified commit and artifacts
         env:
           GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
-          if gh release view v0.1.10 >/dev/null 2>&1; then
-            echo 'Release v0.1.10 already exists'
-            exit 0
-          fi
-          gh release create v0.1.10 ChatVault-v0.1.10-extension.zip ChatVault-v0.1.10-source.zip SHA256SUMS.txt --title 'ChatVault v0.1.10 — experimental' --notes-file RELEASE_NOTES.md --target "$GITHUB_SHA" --prerelease
+          version=$(node -p 'JSON.parse(require("fs").readFileSync("package.json")).version')
+          test "$GITHUB_REF_NAME" = "v$version"
+          test -s "release/ChatVault-Setup-v$version.exe"
+          test -s "release/ChatVault-v$version-extension.zip"
+          test -s "release/ChatVault-v$version-source.zip"
+          (cd release && sha256sum *.exe *.zip > SHA256SUMS.txt)
+          gh release create "v$version" release/* --verify-tag --title "ChatVault v$version — Streaming ZIP64 preview" --notes-file RELEASE_NOTES.md --prerelease
+          gh release view "v$version" --json isPrerelease,assets,url

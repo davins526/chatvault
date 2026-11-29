@@ -8,7 +8,7 @@ export type Settings = {
   startDate?: string | null; // YYYY-MM-DD in device's local timezone
   theme: ThemeMode;
 };
-export const DEFAULT_SETTINGS: Settings = {enabled: true, dayOfWeek: 0, hour: 20, minute: 0, autoDownload: true, startDate: null, theme: 'dark'};
+export const DEFAULT_SETTINGS: Settings = {enabled: true, dayOfWeek: 0, hour: 20, minute: 0, autoDownload: false, startDate: null, theme: 'dark'};
 
 export type RunStatus = 'running' | 'complete' | 'partial' | 'failed';
 export type ChatRecord = {id: string; title: string; projectId: string|null; updatedAt: string|null; hash: string; lastSeenAt: string};

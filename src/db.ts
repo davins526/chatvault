@@ -23,7 +23,26 @@ function finished(tx: IDBTransaction): Promise<void> {
   return new Promise((resolve, reject) => {tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error('Transaction aborted'));});
 }
 export async function readOne<T>(store: string, key: IDBValidKey): Promise<T|undefined> {
-  const db=await openVault();const tx=db.transaction(store,'readonly');const p=request<T|undefined>(tx.objectStore(store).get(key));const value=await p;db.close();return value;
+  const db=await openVault();
+  try {return await request<T|undefined>(db.transaction(store,'readonly').objectStore(store).get(key));}
+  finally {db.close();}
+}
+// Read one record per short transaction. Never keep a cursor transaction alive
+// across filesystem awaits, and never load all revisions/snapshots via getAll.
+export async function* scanStore<T>(store: string): AsyncGenerator<T> {
+  const db=await openVault();let last:IDBValidKey|undefined;
+  try {
+    while(true) {
+      const row=await new Promise<{key:IDBValidKey;value:T}|undefined>((resolve,reject)=>{
+        const tx=db.transaction(store,'readonly');
+        const r=tx.objectStore(store).openCursor(last===undefined?undefined:IDBKeyRange.lowerBound(last,true));
+        let item:{key:IDBValidKey;value:T}|undefined;
+        r.onsuccess=()=>{const c=r.result;if(c)item={key:c.key,value:c.value};};
+        tx.oncomplete=()=>resolve(item);tx.onabort=()=>reject(tx.error);
+      });
+      if(!row)return;last=row.key;yield row.value;
+    }
+  } finally {db.close();}
 }
 export async function readAll<T>(store: string): Promise<T[]> {
   const db=await openVault();const tx=db.transaction(store,'readonly');const values=await request<T[]>(tx.objectStore(store).getAll());db.close();return values;

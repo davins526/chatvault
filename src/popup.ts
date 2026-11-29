@@ -155,10 +155,10 @@ $('verifyLocal').addEventListener('click',()=>void(async()=>{
   finally{button.disabled=false;}
 })());
 $('download').addEventListener('click',()=>void(async()=>{
-  text('actionResult','Готовлю ZIP…');
+  text('actionResult','Открываю вкладку экспорта…');
   try{
     const r=await message('CV_EXPORT');
-    text('actionResult',r?.ok?(r.partial?'Загрузка неполного ZIP начата ('+r.count+' чатов).':'Загрузка ZIP запущена'):r?.error||'Ошибка скачивания');
+    text('actionResult',r?.ok?'Во вкладке экспорта нажмите «Выбрать файл и сохранить ZIP».':r?.error||'Ошибка открытия экспорта');
   }catch(e){text('actionResult','Ошибка ZIP: '+String(e));}
 })());
 async function getDiagnosticText():Promise<string>{
