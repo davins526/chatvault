@@ -1,9 +1,8 @@
 import { DEFAULT_SETTINGS, nextWeekly, type Settings } from './model.js';
-import {addLog, appendChat, finalizeSnapshot, recentSnapshot, startSnapshot, readAll, readOne, STORE, putOne} from './db.js';
+import {addLog, appendChat, finalizeSnapshot, snapshotSummary, startSnapshot, readAll, readOne, STORE, putOne} from './db.js';
 import type {Snapshot, Revision, Log} from './model.js';
 import {formatDiagnosticReport} from './report.js';
 import {isRateLimitError,shouldClearLegacyCooldown} from './retry.js';
-import {latestDownloadableSnapshot} from './backup-ui.js';
 import {verifyLocalSnapshot} from './verify.js';
 const WEEKLY='chatvault-weekly', RETRY='chatvault-catchup';
 let runTabId:number|null=null;
@@ -40,8 +39,7 @@ async function initialize():Promise<void>{
   if(!item.state)await chrome.storage.local.set({state:INITIAL});
   const state=await getState();
   if(state.activeRunId){
-    const all=await readAll<Snapshot>(STORE.snapshots);
-    const old=all.find(x=>x.id===state.activeRunId);
+    const old=await readOne<Snapshot>(STORE.snapshots,state.activeRunId);
     if(old?.status==='running'){
       old.status='partial';old.errors.push('Прервано при закрытии вкладки/перезапуске браузера');old.finishedAt=new Date().toISOString();await putOne(STORE.snapshots,old);
     }
@@ -151,7 +149,7 @@ chrome.runtime.onMessage.addListener((m:any,sender:any,send:(response:any)=>void
     void diagnoseConnection().then(v=>send(v)).catch(e=>send({ok:false,code:'DIAGNOSTIC_ERROR',message:String(e)}));return true;
   }
   if(m?.type==='CV_GET_STATUS'){
-    void(async()=>{const [settings,state,snapshot,logs,allSnapshots]=await Promise.all([getSettings(),getState(),recentSnapshot(),readAll(STORE.logs),readAll<Snapshot>(STORE.snapshots)]);const stored=await chrome.storage.local.get('diagnostics');const exportable=latestDownloadableSnapshot(allSnapshots);send({ok:true,settings,state,snapshot,snapshotCount:allSnapshots.length,downloadableSnapshot:exportable?{id:exportable.id,status:exportable.status,count:exportable.entries.length,createdAt:exportable.createdAt}:null,logs:logs.slice(-12).reverse(),diagnostics:stored.diagnostics||null});})().catch((e)=>send({ok:false,error:String(e)}));return true;
+    void(async()=>{const [settings,state,summary,logs]=await Promise.all([getSettings(),getState(),snapshotSummary(),readAll(STORE.logs)]);const stored=await chrome.storage.local.get('diagnostics');const exportable=summary.downloadable;send({ok:true,settings,state,snapshot:summary.latest,snapshotCount:summary.count,downloadableSnapshot:exportable?{id:exportable.id,status:exportable.status,count:exportable.entries.length,createdAt:exportable.createdAt}:null,logs:logs.slice(-12).reverse(),diagnostics:stored.diagnostics||null});})().catch((e)=>send({ok:false,error:String(e)}));return true;
   }
   if(m?.type==='CV_GET_REPORT'){
     void(async()=>{
@@ -206,8 +204,7 @@ chrome.runtime.onMessage.addListener((m:any,sender:any,send:(response:any)=>void
   }
   if(m?.type==='CV_VERIFY_LOCAL'){
     void(async()=>{
-      const all=await readAll<Snapshot>(STORE.snapshots);
-      const chosen=latestDownloadableSnapshot(all);
+      const chosen=(await snapshotSummary()).downloadable;
       if(!chosen)throw Error('Нет сохранённых переписок для проверки');
       const verification=await verifyLocalSnapshot(chosen,entry=>
         readOne<Revision>(STORE.revisions,`${entry.chatId}:${entry.hash}`)

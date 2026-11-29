@@ -1,4 +1,4 @@
-# Verification of v0.2.0
+# Verification of v0.2.1
 
 ## Automated coverage
 

@@ -98,5 +98,14 @@ export async function finalizeSnapshot(runId: string, discovered: number|null, e
   os.put(s);await finished(tx);db.close();return s;
 }
 export async function recentSnapshot(): Promise<Snapshot|undefined> {
-  const a=await readAll<Snapshot>(STORE.snapshots);return a.sort((x,y)=>y.createdAt.localeCompare(x.createdAt))[0];
+  return (await snapshotSummary()).latest;
+}
+export async function snapshotSummary(): Promise<{latest?:Snapshot;downloadable?:Snapshot;count:number}> {
+  let latest:Snapshot|undefined,downloadable:Snapshot|undefined,count=0;
+  for await(const snapshot of scanStore<Snapshot>(STORE.snapshots)) {
+    count++;
+    if(!latest || snapshot.createdAt>latest.createdAt)latest=snapshot;
+    if(snapshot.status!=='running' && snapshot.entries.length && (!downloadable || snapshot.createdAt>downloadable.createdAt))downloadable=snapshot;
+  }
+  return {latest,downloadable,count};
 }

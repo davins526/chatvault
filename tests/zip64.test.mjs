@@ -4,7 +4,7 @@ import 'fake-indexeddb/auto';
 import {writeZip64,textBytes,updateCrc32,centralHeader,dataDescriptor,endRecords,CHUNK_SIZE} from '../dist/zip.js';
 import {createZipDirectory} from '../dist/zip-directory.js';
 import {snapshotFiles,jsonBytes} from '../dist/export-data.js';
-import {openVault,putOne,readOne,scanStore,STORE} from '../dist/db.js';
+import {openVault,putOne,readOne,scanStore,snapshotSummary,STORE} from '../dist/db.js';
 
 const bytes=async source=>{const a=[];for await(const b of source)a.push(b);return Buffer.concat(a);};
 const entry=(name,text='hello')=>({name,data:textBytes(text)});
@@ -126,4 +126,6 @@ test('legacy IndexedDB version 1 and snapshot contents remain unchanged after ex
   assert.deepEqual(await readOne(STORE.snapshots,'legacy'),snapshot);
   assert.deepEqual(await readOne(STORE.revisions,'A:h'),revision);
   const scanned=[];for await(const s of scanStore(STORE.snapshots))scanned.push(s.id);assert.deepEqual(scanned,['legacy']);
+  await putOne(STORE.snapshots,{...snapshot,id:'new-empty',createdAt:'2026-02-01',entries:[]});
+  const summary=await snapshotSummary();assert.equal(summary.latest.id,'new-empty');assert.equal(summary.downloadable.id,'legacy');assert.equal(summary.count,2);
 });

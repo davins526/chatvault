@@ -83,7 +83,7 @@ test('whole extension: settings, diagnostics, collector, deduplication, verifica
   const status=await state();expect(status.snapshotCount).toBe(2);expect(status.snapshot.unchanged).toBe(2);expect(status.snapshot.entries).toHaveLength(2);
   expect(await popup.evaluate(async()=>{const {readAll,STORE}=await import('./db.js');return (await readAll(STORE.revisions)).length;})).toBe(2);
   await popup.locator('#verifyLocal').click();await expect(popup.locator('#verificationResult')).toContainText('Локальная целостность подтверждена');
-  const report=await popup.evaluate(()=>chrome.runtime.sendMessage({type:'CV_GET_REPORT'}));expect(report.report).toContain('Version: 0.2.0');expect(report.report).not.toContain('fixture-token');
+  const report=await popup.evaluate(()=>chrome.runtime.sendMessage({type:'CV_GET_REPORT'}));expect(report.report).toContain('Version: 0.2.1');expect(report.report).not.toContain('fixture-token');
   await popup.locator('[data-view=home]').click();await popup.reload();await expect(popup.locator('#count')).toHaveText('2');
   const tabs=context.waitForEvent('page');await popup.locator('#download').click();const exportTab=await tabs;
   await expect(exportTab.locator('#save')).toBeEnabled();expect(exportTab.url()).toBe(`chrome-extension://${id}/export.html`);
